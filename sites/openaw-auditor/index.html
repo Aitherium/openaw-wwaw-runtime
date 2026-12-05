@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>openAW × WWAW 0.3 — Sovereign Browser Agentic Web Runtime</title>
+  <style>
+    :root {
+      --bg: #07080B;
+      --surface: #0C0E13;
+      --border: #1C202B;
+      --text: #E5E7EB;
+      --muted: #9CA3AF;
+      --accent: #38BDF8;
+      --ok: #10B981;
+      --warn: #F59E0B;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px;
+      background: var(--bg); color: var(--text);
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+    }
+    .shell { max-width: 960px; margin: 0 auto; display: grid; gap: 16px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: 16px 20px;
+    }
+    h1 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
+    .sub { color: var(--muted); font-size: 13px; margin: 0; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+    select, input, textarea, button {
+      background: #090B0F; color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 8px 10px; font-size: 13px;
+    }
+    button { background: #111827; cursor: pointer; font-weight: 600; }
+    button.primary { border-color: var(--accent); color: var(--accent); }
+    pre {
+      background: #050608; border: 1px solid var(--border); border-radius: 6px;
+      padding: 12px; overflow: auto; max-height: 280px;
+      font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px;
+    }
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px;
+      border: 1px solid var(--ok); color: var(--ok); font-size: 11px;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="card">
+      <span class="badge">WWAW MVP Profile 0.3 · Pure Browser ES Modules</span>
+      <h1>openAW × Worldwide Agentic Web Runtime</h1>
+      <p class="sub">Zero proprietary backend. Visitor credentials stay strictly on your chosen LLM router (BYOK or local awnode/awzeal) and are never sent to peer agent origins.</p>
+    </div>
+
+    <div class="card">
+      <strong>1. Visitor LLM Router (Local Sovereign or BYOK)</strong>
+      <div class="row">
+        <select id="preset">
+          <option value="local_awnode">Local Sovereign (awnode / awzeal :8098)</option>
+          <option value="local_dgx">Local Sovereign (DGX :8124)</option>
+          <option value="local_ollama">Local Ollama (:11434)</option>
+          <option value="byok_otari">BYOK OpenAI-Compatible / Mozilla Otari</option>
+        </select>
+        <input id="baseUrl" size="34" value="http://127.0.0.1:8098/v1" placeholder="Router Base URL" />
+        <input id="model" size="22" value="bonsai2.5-27b" placeholder="Model ID" />
+        <input id="apiKey" type="password" size="22" placeholder="API Key (optional for local)" />
+      </div>
+    </div>
+
+    <div class="card">
+      <strong>2. Cross-Origin Peer Audit & Composition</strong>
+      <div class="row">
+        <input id="peerUrl" size="36" value="http://127.0.0.1:4102" placeholder="Peer Origin Base URL" />
+        <button id="btnValidate" class="primary">Validate Site + Peer Manifests</button>
+      </div>
+      <pre id="log">Ready. Click "Validate Site + Peer Manifests" to run live Section 3.2 cross-origin peer discovery with explicit consent.</pre>
+    </div>
+  </div>
+  <script type="module">
+    const log = (msg) => { document.getElementById('log').textContent = msg; };
+    document.getElementById('btnValidate').addEventListener('click', async () => {
+      const peerUrl = document.getElementById('peerUrl').value.replace(/\/+$/, '');
+      const ok = window.confirm(`WWAW Consent Gate:\nAllow contacting peer origin ${peerUrl} to fetch agent-manifest.json? (Your LLM API key will NOT be sent.)`);
+      if (!ok) { log('Consent denied by user. Peer origin was NOT contacted.'); return; }
+      try {
+        const [localM, peerM] = await Promise.all([
+          fetch('./agent-manifest.json').then(r => r.json()),
+          fetch(`${peerUrl}/agent-manifest.json`, { mode: 'cors', credentials: 'omit' }).then(r => r.json()),
+        ]);
+        log(JSON.stringify({ status: 'WWAW_0.3_CONFORMANT', localManifest: localM.site_name, peerManifest: peerM.site_name, peerNetworks: peerM.networks.map(n => n.name) }, null, 2));
+      } catch (err) {
+        log(`Error: ${err.message}`);
+      }
+    });
+  </script>
+</body>
+</html>

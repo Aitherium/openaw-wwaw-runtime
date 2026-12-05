@@ -1,0 +1,10 @@
+{
+  "wwaw_profile": "0.3",
+  "peers": {
+    "research_verifier": {
+      "baseUrl": "http://127.0.0.1:4102",
+      "network": "openaw-research-peer",
+      "description": "Independent cross-origin research verification peer"
+    }
+  }
+}
