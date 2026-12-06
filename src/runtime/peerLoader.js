@@ -23,11 +23,47 @@ export class PeerNetworkNotFoundError extends Error {
   }
 }
 
+export class PeerOriginViolationError extends Error {
+  constructor(message, { expectedOrigin = '', actualOrigin = '' } = {}) {
+    super(message);
+    this.name = 'PeerOriginViolationError';
+    this.expectedOrigin = expectedOrigin;
+    this.actualOrigin = actualOrigin;
+  }
+}
+
+function assertHttpUrl(urlObj, label) {
+  if (urlObj.protocol !== 'http:' && urlObj.protocol !== 'https:') {
+    throw new PeerOriginViolationError(`Disallowed URL scheme "${urlObj.protocol}" for ${label}`);
+  }
+}
+
+function assertNoCrossOriginRedirect(resp, expectedOrigin, label) {
+  if (resp.status >= 300 && resp.status < 400) {
+    throw new PeerOriginViolationError(
+      `HTTP redirect (${resp.status}) blocked for ${label} to prevent cross-origin consent bypass`,
+      { expectedOrigin },
+    );
+  }
+  if (resp.url) {
+    const finalOrigin = new URL(resp.url).origin;
+    if (finalOrigin !== expectedOrigin) {
+      throw new PeerOriginViolationError(
+        `Cross-origin redirect blocked for ${label}: expected ${expectedOrigin}, got ${finalOrigin}`,
+        { expectedOrigin, actualOrigin: finalOrigin },
+      );
+    }
+  } else if (resp.redirected) {
+    throw new PeerOriginViolationError(`Unexpected redirect blocked for ${label}`, { expectedOrigin });
+  }
+}
+
 export class PeerLoader {
-  constructor({ fetchImpl = globalThis.fetch, requestConsent, budget = null } = {}) {
+  constructor({ fetchImpl = globalThis.fetch, requestConsent, budget = null, allowCrossOriginHocon = false } = {}) {
     this.fetchImpl = fetchImpl;
     this.requestConsent = requestConsent;
     this.budget = budget;
+    this.allowCrossOriginHocon = Boolean(allowCrossOriginHocon);
     this.consentedOrigins = new Set();
   }
 
@@ -48,6 +84,7 @@ export class PeerLoader {
 
   async loadPeerNetwork({ peerBaseUrl, networkName, purpose = 'cross-origin peer delegation' }) {
     const parsed = new URL(peerBaseUrl);
+    assertHttpUrl(parsed, 'peerBaseUrl');
     const origin = parsed.origin;
     await this.ensureConsent(origin, purpose);
 
@@ -57,13 +94,16 @@ export class PeerLoader {
 
     const baseClean = peerBaseUrl.replace(/\/+$/, '');
     const manifestUrl = `${baseClean}/agent-manifest.json`;
-    // NEVER send Authorization or visitor router headers to peer origins.
+    // NEVER send Authorization or visitor router headers to peer origins,
+    // and disallow redirects so a consented origin cannot bounce to an unconsented origin.
     const manifestResp = await this.fetchImpl(manifestUrl, {
       method: 'GET',
       mode: 'cors',
       credentials: 'omit',
+      redirect: 'error',
       headers: { Accept: 'application/json' },
     });
+    assertNoCrossOriginRedirect(manifestResp, origin, 'peer manifest');
     if (!manifestResp.ok) {
       throw new Error(`Failed to fetch peer manifest at ${manifestUrl}: HTTP ${manifestResp.status}`);
     }
@@ -76,17 +116,34 @@ export class PeerLoader {
       throw new PeerNetworkNotFoundError(origin, networkName);
     }
 
+    const resolvedNetworkUrl = new URL(entry.hocon, `${baseClean}/`);
+    assertHttpUrl(resolvedNetworkUrl, 'entry.hocon');
+    if (resolvedNetworkUrl.origin !== origin) {
+      if (!this.allowCrossOriginHocon) {
+        throw new PeerOriginViolationError(
+          `Cross-origin entry.hocon "${resolvedNetworkUrl.toString()}" rejected (must match consented peer origin ${origin})`,
+          { expectedOrigin: origin, actualOrigin: resolvedNetworkUrl.origin },
+        );
+      }
+      await this.ensureConsent(
+        resolvedNetworkUrl.origin,
+        `Fetch cross-origin network "${networkName}" referenced by ${origin}`,
+      );
+    }
+
     if (this.budget) {
       this.budget.recordRemoteCall();
     }
 
-    const networkUrl = new URL(entry.hocon, `${baseClean}/`).toString();
+    const networkUrl = resolvedNetworkUrl.toString();
     const netResp = await this.fetchImpl(networkUrl, {
       method: 'GET',
       mode: 'cors',
       credentials: 'omit',
+      redirect: 'error',
       headers: { Accept: 'application/json' },
     });
+    assertNoCrossOriginRedirect(netResp, resolvedNetworkUrl.origin, 'peer network');
     if (!netResp.ok) {
       throw new Error(`Failed to fetch peer network at ${networkUrl}: HTTP ${netResp.status}`);
     }
