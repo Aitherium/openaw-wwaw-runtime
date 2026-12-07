@@ -16,6 +16,9 @@ const MIME = {
 };
 
 export function createStaticSiteServer(rootDir, { onRequest } = {}) {
+  const rootResolved = path.resolve(rootDir);
+  const rootPrefix = rootResolved.endsWith(path.sep) ? rootResolved : `${rootResolved}${path.sep}`;
+
   return http.createServer(async (req, res) => {
     if (onRequest) {
       onRequest(req);
@@ -23,6 +26,7 @@ export function createStaticSiteServer(rootDir, { onRequest } = {}) {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Accept, Content-Type');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
@@ -30,17 +34,38 @@ export function createStaticSiteServer(rootDir, { onRequest } = {}) {
       return;
     }
 
-    const urlPath = (req.url || '/').split('?')[0];
+    const rawPath = (req.url || '/').split('?')[0];
+    let urlPath;
+    try {
+      urlPath = decodeURIComponent(rawPath);
+    } catch {
+      res.writeHead(400);
+      res.end('Bad Request');
+      return;
+    }
+    if (urlPath.includes('\0')) {
+      res.writeHead(400);
+      res.end('Bad Request');
+      return;
+    }
     const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
-    const full = path.resolve(rootDir, rel);
-    if (!full.startsWith(path.resolve(rootDir))) {
+    const full = path.resolve(rootResolved, rel);
+    if (full !== rootResolved && !full.startsWith(rootPrefix)) {
       res.writeHead(403);
       res.end('Forbidden');
       return;
     }
     try {
-      const data = await fs.readFile(full);
-      const ext = path.extname(full);
+      const realRoot = await fs.realpath(rootResolved);
+      const realRootPrefix = realRoot.endsWith(path.sep) ? realRoot : `${realRoot}${path.sep}`;
+      const realTarget = await fs.realpath(full);
+      if (realTarget !== realRoot && !realTarget.startsWith(realRootPrefix)) {
+        res.writeHead(403);
+        res.end('Forbidden');
+        return;
+      }
+      const data = await fs.readFile(realTarget);
+      const ext = path.extname(realTarget);
       res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
       res.end(data);
     } catch {
