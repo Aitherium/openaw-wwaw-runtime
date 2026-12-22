@@ -3,7 +3,7 @@
   "version": "0.3.0",
   "description": "openAW x Worldwide Agentic Web (WWAW) MVP Profile 0.3 pure browser multi-agent runtime & dual-site conformance showcase",
   "type": "module",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "scripts": {
     "test": "vitest run",
     "serve": "node tools/serve-sites.js"
